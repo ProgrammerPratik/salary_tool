@@ -1,0 +1,140 @@
+:root {
+    --primary: #2ecc71;
+    --bg: #f4f7f6;
+    --card: #ffffff;
+    --text: #2c3e50;
+}
+
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+    padding: 40px 20px;
+    margin: 0;
+}
+
+.container {
+    width: 100%;
+    max-width: 600px;
+    background: var(--card);
+    padding: 30px;
+    border-radius: 20px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+}
+
+h1 { text-align: center; margin-bottom: 30px; font-weight: 600; color: #1a1a1a; }
+
+.input-group { margin-bottom: 20px; }
+label { display: block; margin-bottom: 8px; font-weight: 500; font-size: 0.9rem; }
+
+input, select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    box-sizing: border-box;
+    font-size: 1rem;
+    outline: none;
+    transition: border 0.3s;
+}
+
+input:focus, select:focus { border-color: var(--primary); }
+
+.btn-container { display: flex; gap: 10px; margin-top: 10px; }
+
+button {
+    flex: 1;
+    padding: 15px;
+    background: var(--primary);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:hover { opacity: 0.9; }
+
+#export-btn {
+    background: #34495e;
+    display: none; /* Hidden until plan is generated */
+}
+
+.output-section { margin-top: 40px; display: none; padding: 10px; background: white; border-radius: 10px;}
+
+.warning {
+    color: #e74c3c;
+    font-size: 0.85rem;
+    margin-top: 5px;
+    display: none;
+}
+
+.summary-bar {
+    height: 10px;
+    display: flex;
+    border-radius: 5px;
+    overflow: hidden;
+    margin-bottom: 25px;
+}
+
+.category {
+    margin-bottom: 25px;
+}
+
+.category-header {
+    color: white;
+    padding: 15px 20px;
+    border-radius: 8px 8px 0 0;
+    font-weight: 600;
+    font-size: 16px;
+}
+
+.needs { background: #3b82f6; }
+.wants { background: #10b981; }
+.emergency { background: #f59e0b; }
+.investments { background: #8b5cf6; }
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    background: white;
+    border: 2px solid #e0e0e0;
+    border-top: none;
+    border-radius: 0 0 8px 8px;
+    overflow: hidden;
+}
+
+tr:nth-child(even) {
+    background: #f9fafb;
+}
+
+td {
+    padding: 12px 20px;
+    color: #374151;
+}
+
+.item-name {
+    font-weight: 500;
+}
+
+.amount {
+    text-align: right;
+    font-weight: 600;
+    color: #111827;
+}
+
+.percentage {
+    text-align: right;
+    color: #6b7280;
+    font-size: 14px;
+}
+
+@media (max-width: 600px) {
+    td {
+        padding: 10px;
+        font-size: 14px;
+    }
+}

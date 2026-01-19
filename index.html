@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SimpleSpend | Salary Planner</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js"></script>
+</head>
+<body>
+<div class="container">
+    <h1>Salary Planner</h1>
+
+    <div class="input-group">
+        <label>Monthly Take-Home Salary (₹)</label>
+        <input type="number" id="salary" placeholder="e.g. 45000">
+    </div>
+
+    <div class="input-group">
+        <label>Current Bills (₹) <span style="color: #999; font-weight: normal;">(Rent, Utilities & Bills)</span></label>
+        <input type="number" id="fixedNeeds" placeholder="e.g. 12000">
+        <div id="alert" class="warning">⚠️ Your rent/bills exceed the ideal budget for this rule!</div>
+    </div>
+
+    <div class="input-group">
+        <label>Choose Budgeting Strategy</label>
+        <select id="rule">
+            <option value="50-30-10-10">Standard (50% Needs, 30% Wants, 10% Emergency, 10% Invest)</option>
+            <option value="60-20-10-10">Conservative (60% Needs, 20% Wants, 10% Emergency, 10% Invest)</option>
+            <option value="40-30-20-10">Balanced (40% Needs, 30% Wants, 20% Emergency, 10% Invest)</option>
+            <option value="30-30-20-20">Aggressive (30% Needs, 30% Wants, 20% Emergency, 20% Invest)</option>
+            <option value="30-10-10-50">Wealth Builder (30% Needs, 10% Wants, 10% Emergency, 50% Invest)</option>
+        </select>
+    </div>
+
+    <div class="btn-container">
+        <button onclick="calculateBudget()">Generate My Plan</button>
+        <button id="export-btn" onclick="exportToImage()">📸 Save Image</button>
+    </div>
+
+    <div id="capture-area">
+        <div id="output" class="output-section">
+            <h2 id="plan-title" style="text-align: center; margin-bottom: 20px; display: none;">My Monthly Budget</h2>
+            <div class="summary-bar" id="progressBar"></div>
+            
+            <div class="category">
+                <div class="category-header needs" id="needs-header"></div>
+                <table id="needs-table"></table>
+            </div>
+
+            <div class="category">
+                <div class="category-header wants" id="wants-header"></div>
+                <table id="wants-table"></table>
+            </div>
+
+            <div class="category">
+                <div class="category-header emergency" id="emergency-header"></div>
+                <table id="emergency-table"></table>
+            </div>
+
+            <div class="category">
+                <div class="category-header investments" id="investments-header"></div>
+                <table id="investments-table"></table>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>
