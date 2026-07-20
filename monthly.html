@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Salary ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; padding: 0; background: #12151b; transition: background .2s ease; }
+  #app-root {
+    --bg: #12151b;
+    --surface: #181c24;
+    --surface-raised: #1f2530;
+    --border: #2a3140;
+    --border-soft: #21283400;
+    --text-primary: #ece8dd;
+    --text-secondary: #8b93a3;
+    --text-tertiary: #565d6c;
+    --accent: #c9a24b;
+    --accent-soft: rgba(201, 162, 75, 0.14);
+    --danger: #c4554d;
+    --danger-soft: rgba(196, 85, 77, 0.14);
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --font-body: 'Inter', -apple-system, sans-serif;
+
+    all: initial;
+    display: block;
+    font-family: var(--font-body);
+    background: var(--bg);
+    color: var(--text-primary);
+    border-radius: 16px;
+    padding: 2px;
+    box-sizing: border-box;
+    -webkit-font-smoothing: antialiased;
+    transition: background .2s ease, color .2s ease;
+  }
+  #app-root[data-theme="light"] {
+    --bg: #f5f2ea;
+    --surface: #ffffff;
+    --surface-raised: #ece7da;
+    --border: #ddd6c4;
+    --text-primary: #211d16;
+    --text-secondary: #6e6858;
+    --text-tertiary: #9c9585;
+    --accent: #9c7a2e;
+    --accent-soft: rgba(156, 122, 46, 0.12);
+    --danger: #a8433c;
+    --danger-soft: rgba(168, 67, 60, 0.1);
+  }
+  #app-root * { box-sizing: border-box; font-family: inherit; }
+  #app-root ::selection { background: var(--accent-soft); }
+</style>
+</head>
+<body>
+<div id="app-root"></div>
+<script>
+(function () {
+  var root = document.getElementById('app-root');
+
+  var PALETTE = ['#C9A24B', '#B96A4B', '#7C9473', '#5B7A9D', '#A8677A', '#8B7FB0', '#4FA8A0', '#C48A4B', '#6E8B6B', '#9B6B9E'];
+
+  var DEFAULT_STATE = {
+    salary: 85000,
+    theme: 'dark',
+    links: [],
+    categories: [
+      { id: 'household', name: 'Household expenses', percent: 35, color: PALETTE[0] },
+      { id: 'car', name: 'Car expenses', percent: 15, color: PALETTE[1] },
+      { id: 'invest', name: 'Investments', percent: 25, color: PALETTE[2] },
+      { id: 'savings', name: 'Savings / emergency fund', percent: 10, color: PALETTE[3] },
+      { id: 'wants', name: 'Personal wants', percent: 15, color: PALETTE[4] }
+    ]
+  };
+
+  var state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  var settingsOpen = false;
+  var STORAGE_KEY = 'salary-ledger-state-v1';
+
+  function uid() { return 'cat_' + Math.random().toString(36).slice(2, 9); }
+
+  function nextColor() {
+    var used = state.categories.map(function (c) { return c.color; });
+    for (var i = 0; i < PALETTE.length; i++) { if (used.indexOf(PALETTE[i]) === -1) return PALETTE[i]; }
+    return PALETTE[state.categories.length % PALETTE.length];
+  }
+
+  function fmtMoney(n) {
+    n = Math.round(n || 0);
+    return '₹' + n.toLocaleString('en-IN');
+  }
+
+  var linkArmedId = null;
+
+  function findLinkFor(id) {
+    return state.links.find(function (p) { return p.a === id || p.b === id; }) || null;
+  }
+
+  function toggleLink(id) {
+    var existing = state.links.findIndex(function (p) { return p.a === id || p.b === id; });
+    if (existing !== -1) { state.links.splice(existing, 1); linkArmedId = null; persist(); render(); return; }
+    if (linkArmedId === null) { linkArmedId = id; render(); return; }
+    if (linkArmedId === id) { linkArmedId = null; render(); return; }
+    state.links.push({ a: linkArmedId, b: id });
+    linkArmedId = null;
+    persist();
+    render();
+  }
+
+  function setCategoryPercent(id, rawValue) {
+    var pair = findLinkFor(id);
+    if (!pair) { cascadeSet(id, rawValue); return; }
+    var otherId = pair.a === id ? pair.b : pair.a;
+    var cats = state.categories;
+    var thisCat = cats.find(function (c) { return c.id === id; });
+    var otherCat = cats.find(function (c) { return c.id === otherId; });
+    if (!thisCat || !otherCat) { cascadeSet(id, rawValue); return; }
+    var old = thisCat.percent;
+    var target = Math.max(0, Math.min(100, Math.round(rawValue)));
+    var delta = target - old;
+    if (delta === 0) return;
+    var otherClamped = Math.max(0, Math.min(100, otherCat.percent - delta));
+    var actualOtherDelta = otherClamped - otherCat.percent;
+    thisCat.percent = old - actualOtherDelta;
+    otherCat.percent = otherClamped;
+  }
+
+  function cascadeSet(id, rawValue) {
+    var cats = state.categories;
+    var n = cats.length;
+    var idx = cats.findIndex(function (c) { return c.id === id; });
+    if (idx === -1) return;
+    if (n === 1) { cats[idx].percent = 100; return; }
+    var old = cats[idx].percent;
+    var target = Math.max(0, Math.min(100, Math.round(rawValue)));
+    var delta = target - old;
+    if (delta === 0) return;
+
+    if (delta > 0) {
+      var sumOthers = 100 - old;
+      var take = Math.min(delta, sumOthers);
+      if (take <= 0) return;
+      var remaining = take;
+      for (var step = 1; step < n && remaining > 0; step++) {
+        var j = (idx + step) % n;
+        var cut = Math.min(cats[j].percent, remaining);
+        cats[j].percent -= cut;
+        remaining -= cut;
+      }
+      cats[idx].percent = old + (take - remaining);
+    } else {
+      var free = -delta;
+      var nextIdx = (idx + 1) % n;
+      cats[nextIdx].percent += free;
+      cats[idx].percent = target;
+    }
+  }
+
+  function addCategory() {
+    state.categories.push({ id: uid(), name: 'New category', percent: 0, color: nextColor() });
+    persist();
+    render();
+  }
+
+  function removeCategory(id) {
+    if (state.categories.length <= 1) return;
+    var idx = state.categories.findIndex(function (c) { return c.id === id; });
+    if (idx === -1) return;
+    var removedPercent = state.categories[idx].percent;
+    state.categories.splice(idx, 1);
+    state.links = state.links.filter(function (p) { return p.a !== id && p.b !== id; });
+    if (removedPercent > 0 && state.categories.length > 0) {
+      var target = idx % state.categories.length;
+      state.categories[target].percent += removedPercent;
+    }
+    persist();
+    render();
+  }
+
+  function renameCategory(id, name) {
+    var c = state.categories.find(function (c) { return c.id === id; });
+    if (c) { c.name = name; persist(); }
+  }
+
+  function reorderCategories(draggedId, fromIndex, toIndex) {
+    if (fromIndex === toIndex) return;
+    var cats = state.categories;
+    var idx = cats.findIndex(function (c) { return c.id === draggedId; });
+    if (idx === -1) return;
+    var moved = cats.splice(idx, 1)[0];
+    cats.splice(toIndex, 0, moved);
+    persist();
+  }
+
+  function setSalary(v) {
+    state.salary = Math.max(0, Math.round(v || 0));
+    persist();
+    render();
+  }
+
+  function applyTheme() {
+    var t = state.theme || 'dark';
+    root.setAttribute('data-theme', t);
+    var bg = t === 'light' ? '#f5f2ea' : '#12151b';
+    document.documentElement.style.background = bg;
+    document.body.style.background = bg;
+  }
+
+  function toggleTheme() {
+    state.theme = (state.theme === 'light') ? 'dark' : 'light';
+    persist();
+    render();
+  }
+
+  var persistTimer = null;
+  function persist() {
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(function () {
+      try {
+        window.storage.set(STORAGE_KEY, JSON.stringify(state)).then(function (res) {
+          flashSaved(!!res);
+        }).catch(function () { flashSaved(false); });
+      } catch (e) { flashSaved(false); }
+    }, 250);
+  }
+
+  function flashSaved(ok) {
+    var el = root.querySelector('[data-saved-indicator]');
+    if (!el) return;
+    el.textContent = ok ? 'Saved' : 'Not saved';
+    el.style.opacity = '1';
+    clearTimeout(flashSaved._t);
+    flashSaved._t = setTimeout(function () { el.style.opacity = '0'; }, 1200);
+  }
+
+  function load() {
+    try {
+      window.storage.get(STORAGE_KEY).then(function (res) {
+        if (res && res.value) {
+          var parsed = JSON.parse(res.value);
+          if (parsed && Array.isArray(parsed.categories) && parsed.categories.length) {
+            state = parsed;
+            if (!state.theme) state.theme = 'dark';
+            if (!Array.isArray(state.links)) state.links = [];
+          }
+        }
+        render();
+      }).catch(function () { render(); });
+    } catch (e) { render(); }
+  }
+
+  function iconSvg(name) {
+    var paths = {
+      edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+      close: '<path d="M18 6 6 18"/><path d="M6 6l12 12"/>',
+      plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+      trash: '<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+      refresh: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
+      sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+      moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>',
+      link: '<path d="M9 15l6-6"/><path d="M11 6l1-1a4 4 0 1 1 6 6l-1 1"/><path d="M13 18l-1 1a4 4 0 1 1-6-6l1-1"/>',
+      grip: '<circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none"/>'
+    };
+    return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + paths[name] + '</svg>';
+  }
+
+  function render() {
+    applyTheme();
+    var salary = state.salary;
+    var cats = state.categories;
+    var themeIcon = (state.theme === 'light') ? 'moon' : 'sun';
+
+    var barSegments = cats.map(function (c) {
+      var w = c.percent;
+      return '<div class="bar-seg" data-bar-id="' + c.id + '" style="width:' + w + '%;background:' + c.color + ';height:100%;transition:width .2s ease;min-width:' + (w > 0 ? '2px' : '0') + '" title="' + escapeHtml(c.name) + ' — ' + c.percent + '%"></div>';
+    }).join('');
+
+    var rows = cats.map(function (c) {
+      var amt = salary * c.percent / 100;
+      return (
+        '<div class="entry" data-entry-id="' + c.id + '">' +
+          '<span class="dot" style="background:' + c.color + '"></span>' +
+          '<span class="entry-name">' + escapeHtml(c.name) + '</span>' +
+          '<span class="leader"></span>' +
+          '<div class="entry-right">' +
+            '<div class="entry-amount">' + fmtMoney(amt) + '</div>' +
+            '<div class="entry-formula">' + c.percent + '% &middot; salary &times; ' + (c.percent / 100).toFixed(2) + '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    var sliderRows = cats.map(function (c) {
+      var pair = state.links.find(function (p) { return p.a === c.id || p.b === c.id; });
+      var linkCls = pair ? 'link-active' : (linkArmedId === c.id ? 'link-armed' : '');
+      var linkTitle = pair ? 'Unlink' : (linkArmedId === c.id ? 'Pick a category to pair with' : 'Link with another category');
+      return (
+        '<div class="slider-row" data-id="' + c.id + '">' +
+          '<div class="slider-row-top">' +
+            '<span class="drag-handle" data-action="drag-handle" data-id="' + c.id + '" title="Drag to reorder" aria-label="Drag to reorder ' + escapeAttr(c.name) + '">' + iconSvg('grip') + '</span>' +
+            '<span class="swatch" style="background:' + c.color + '"></span>' +
+            '<input class="name-input" type="text" value="' + escapeAttr(c.name) + '" data-action="rename" data-id="' + c.id + '" />' +
+            '<div class="pct-input-wrap">' +
+              '<input class="pct-input" type="number" min="0" max="100" step="1" data-action="pct-input" data-id="' + c.id + '" value="' + c.percent + '" />' +
+              '<span class="pct-sign">%</span>' +
+            '</div>' +
+            '<button class="icon-btn ' + linkCls + '" data-action="link" data-id="' + c.id + '" title="' + linkTitle + '" aria-label="' + linkTitle + '">' + iconSvg('link') + '</button>' +
+            '<button class="icon-btn danger" data-action="remove" data-id="' + c.id + '" aria-label="Remove ' + escapeAttr(c.name) + '" ' + (cats.length <= 1 ? 'disabled' : '') + '>' + iconSvg('trash') + '</button>' +
+          '</div>' +
+          '<input class="slider" type="range" min="0" max="100" step="1" value="' + c.percent + '" data-action="slide" data-id="' + c.id + '" style="accent-color:' + c.color + '" />' +
+        '</div>'
+      );
+    }).join('');
+
+    root.innerHTML =
+      '<div class="wrap">' +
+        '<div class="top-row">' +
+          '<span class="eyebrow">Salary ledger</span>' +
+          '<button class="theme-toggle" data-action="toggle-theme" aria-label="Switch theme">' + iconSvg(themeIcon) + '</button>' +
+        '</div>' +
+        '<div class="hero">' +
+          '<label class="hero-label" for="salary-input">Monthly salary</label>' +
+          '<div class="hero-input-row">' +
+            '<span class="hero-currency">&#8377;</span>' +
+            '<input id="salary-input" class="hero-input" type="number" min="0" step="1000" value="' + salary + '" inputmode="numeric" />' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="bar">' + barSegments + '</div>' +
+
+        '<div class="section-head">' +
+          '<span class="section-title">Breakdown</span>' +
+          '<div class="section-head-right">' +
+            '<span class="saved-indicator" data-saved-indicator></span>' +
+            '<button class="edit-btn" data-action="open-settings">' + iconSvg('edit') + '<span>Edit</span></button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="entries">' + rows + '</div>' +
+
+        '<div class="settings-overlay ' + (settingsOpen ? 'open' : '') + '" data-action="overlay-close">' +
+          '<div class="settings-panel" onclick="event.stopPropagation()">' +
+            '<div class="settings-head">' +
+              '<span class="settings-title">Edit allocation</span>' +
+              '<button class="icon-btn" data-action="close-settings" aria-label="Close">' + iconSvg('close') + '</button>' +
+            '</div>' +
+            '<div class="settings-sub">Drag the handle to reorder. Move a slider or type a percentage — the next category absorbs it. Or link two categories with the chain icon to pair them directly.</div>' +
+            '<div class="sliders-list">' + sliderRows + '</div>' +
+            '<button class="add-btn" data-action="add">' + iconSvg('plus') + '<span>Add category</span></button>' +
+            '<button class="reset-btn" data-action="reset">' + iconSvg('refresh') + '<span>Reset to defaults</span></button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    attachHandlers();
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function escapeAttr(s) { return escapeHtml(s); }
+
+  function attachHandlers() {
+    var salaryInput = root.querySelector('#salary-input');
+    if (salaryInput) {
+      salaryInput.addEventListener('change', function (e) { setSalary(parseFloat(e.target.value)); });
+      salaryInput.addEventListener('input', function (e) {
+        var v = parseFloat(e.target.value) || 0;
+        state.salary = v;
+        root.querySelectorAll('.entry-amount').forEach(function (el, i) {
+          el.textContent = fmtMoney(v * state.categories[i].percent / 100);
+        });
+      });
+    }
+
+    var themeBtn = root.querySelector('[data-action="toggle-theme"]');
+    if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
+
+    var editBtn = root.querySelector('[data-action="open-settings"]');
+    if (editBtn) editBtn.addEventListener('click', function () { settingsOpen = true; render(); });
+
+    var closeBtn = root.querySelector('[data-action="close-settings"]');
+    if (closeBtn) closeBtn.addEventListener('click', function () { settingsOpen = false; render(); });
+
+    var overlay = root.querySelector('[data-action="overlay-close"]');
+    if (overlay) overlay.addEventListener('click', function () { settingsOpen = false; render(); });
+
+    root.querySelectorAll('[data-action="slide"]').forEach(function (el) {
+      el.addEventListener('input', function (e) {
+        setCategoryPercent(e.target.getAttribute('data-id'), parseInt(e.target.value, 10));
+        updateLive();
+        persist();
+      });
+    });
+
+    root.querySelectorAll('[data-action="link"]').forEach(function (el) {
+      el.addEventListener('click', function (e) { toggleLink(e.currentTarget.getAttribute('data-id')); });
+    });
+
+    root.querySelectorAll('[data-action="pct-input"]').forEach(function (el) {
+      el.addEventListener('change', function (e) {
+        var v = parseInt(e.target.value, 10);
+        if (isNaN(v)) v = 0;
+        setCategoryPercent(e.target.getAttribute('data-id'), v);
+        updateLive();
+        persist();
+      });
+      el.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.target.blur(); });
+    });
+
+    root.querySelectorAll('[data-action="rename"]').forEach(function (el) {
+      el.addEventListener('change', function (e) {
+        renameCategory(e.target.getAttribute('data-id'), e.target.value.trim() || 'Untitled');
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-action="remove"]').forEach(function (el) {
+      el.addEventListener('click', function (e) {
+        var id = e.currentTarget.getAttribute('data-id');
+        removeCategory(id);
+      });
+    });
+
+    var addBtn = root.querySelector('[data-action="add"]');
+    if (addBtn) addBtn.addEventListener('click', function () { addCategory(); });
+
+    var resetBtn = root.querySelector('[data-action="reset"]');
+    if (resetBtn) resetBtn.addEventListener('click', function () {
+      var theme = state.theme;
+      state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      state.theme = theme;
+      linkArmedId = null;
+      persist();
+      render();
+    });
+
+    attachDragHandlers();
+  }
+
+  // ---- Drag to reorder ----
+  var dragState = null;
+
+  function attachDragHandlers() {
+    root.querySelectorAll('[data-action="drag-handle"]').forEach(function (handle) {
+      handle.addEventListener('pointerdown', onDragStart);
+    });
+  }
+
+  function onDragStart(e) {
+    var list = root.querySelector('.sliders-list');
+    if (!list) return;
+    var rows = Array.prototype.slice.call(list.querySelectorAll('.slider-row'));
+    if (rows.length <= 1) return;
+
+    var handle = e.currentTarget;
+    var id = handle.getAttribute('data-id');
+    var row = list.querySelector('.slider-row[data-id="' + id + '"]');
+    if (!row) return;
+
+    e.preventDefault();
+
+    var startIndex = rows.indexOf(row);
+    var rowRect = row.getBoundingClientRect();
+    var listStyle = getComputedStyle(list);
+    var gap = parseFloat(listStyle.rowGap || listStyle.gap) || 0;
+    var step = rowRect.height + gap;
+
+    dragState = {
+      row: row,
+      rows: rows,
+      startIndex: startIndex,
+      currentIndex: startIndex,
+      startY: e.clientY,
+      step: step,
+      pointerId: e.pointerId,
+      handle: handle
+    };
+
+    row.classList.add('dragging');
+
+    try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    handle.addEventListener('pointermove', onDragMove);
+    handle.addEventListener('pointerup', onDragEnd);
+    handle.addEventListener('pointercancel', onDragCancel);
+  }
+
+  function onDragMove(e) {
+    if (!dragState) return;
+    var deltaY = e.clientY - dragState.startY;
+    dragState.row.style.transform = 'translateY(' + deltaY + 'px)';
+
+    var rawIndex = dragState.startIndex + Math.round(deltaY / dragState.step);
+    var newIndex = Math.max(0, Math.min(dragState.rows.length - 1, rawIndex));
+
+    if (newIndex !== dragState.currentIndex) {
+      applyDragShifts(newIndex);
+    }
+  }
+
+  function applyDragShifts(newIndex) {
+    var rows = dragState.rows;
+    var startIndex = dragState.startIndex;
+    rows.forEach(function (r, i) {
+      if (r === dragState.row) return;
+      var shift = 0;
+      if (newIndex > startIndex && i > startIndex && i <= newIndex) shift = -dragState.step;
+      else if (newIndex < startIndex && i >= newIndex && i < startIndex) shift = dragState.step;
+      r.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+    });
+    dragState.currentIndex = newIndex;
+  }
+
+  function endDrag(commit) {
+    if (!dragState) return;
+    var handle = dragState.handle;
+    handle.removeEventListener('pointermove', onDragMove);
+    handle.removeEventListener('pointerup', onDragEnd);
+    handle.removeEventListener('pointercancel', onDragCancel);
+    try { handle.releasePointerCapture(dragState.pointerId); } catch (err) {}
+
+    if (commit && dragState.currentIndex !== dragState.startIndex) {
+      var draggedId = dragState.row.getAttribute('data-id');
+      reorderCategories(draggedId, dragState.startIndex, dragState.currentIndex);
+    }
+
+    dragState = null;
+    render();
+  }
+
+  function onDragEnd() { endDrag(true); }
+  function onDragCancel() { endDrag(false); }
+
+  function updateLive() {
+    var cats = state.categories;
+    var barEl = root.querySelector('.bar');
+    if (barEl) {
+      cats.forEach(function (c) {
+        var seg = barEl.querySelector('[data-bar-id="' + c.id + '"]');
+        if (seg) { seg.style.width = c.percent + '%'; seg.title = c.name + ' — ' + c.percent + '%'; }
+      });
+    }
+    cats.forEach(function (c) {
+      var entryEl = root.querySelector('[data-entry-id="' + c.id + '"]');
+      if (entryEl) {
+        var amt = state.salary * c.percent / 100;
+        var amountEl = entryEl.querySelector('.entry-amount');
+        var formulaEl = entryEl.querySelector('.entry-formula');
+        if (amountEl) amountEl.textContent = fmtMoney(amt);
+        if (formulaEl) formulaEl.innerHTML = c.percent + '% &middot; salary &times; ' + (c.percent / 100).toFixed(2);
+      }
+      var rowEl = root.querySelector('.slider-row[data-id="' + c.id + '"]');
+      if (rowEl) {
+        var rangeEl = rowEl.querySelector('input[type=range]');
+        if (rangeEl) rangeEl.value = c.percent;
+        var pctEl = rowEl.querySelector('.pct-input');
+        if (pctEl && document.activeElement !== pctEl) pctEl.value = c.percent;
+      }
+    });
+  }
+
+  var css = document.createElement('style');
+  css.textContent =
+    '.wrap{max-width:640px;margin:0 auto;padding:2rem 1.25rem 2.5rem;}' +
+    '.top-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.3rem;}' +
+    '.eyebrow{font-family:var(--font-mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-tertiary);}' +
+    '.theme-toggle{background:transparent;border:1px solid var(--border);color:var(--text-secondary);width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:border-color .15s,color .15s;padding:0;}' +
+    '.theme-toggle:hover{border-color:var(--accent);color:var(--accent);}' +
+    '.hero{margin-bottom:1.75rem;}' +
+    '.hero-label{display:block;font-size:13px;color:var(--text-secondary);margin-bottom:.4rem;}' +
+    '.hero-input-row{display:flex;align-items:baseline;gap:6px;border-bottom:1px solid var(--border);padding-bottom:.5rem;}' +
+    '.hero-currency{font-family:var(--font-display);font-size:clamp(28px,7vw,40px);font-weight:500;color:var(--text-secondary);}' +
+    '.hero-input{font-family:var(--font-display);font-size:clamp(32px,8vw,48px);font-weight:500;background:transparent;border:none;color:var(--text-primary);outline:none;width:100%;min-width:0;padding:0;}' +
+    '.hero-input::-webkit-outer-spin-button,.hero-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}' +
+    '.bar{display:flex;width:100%;height:10px;border-radius:3px;overflow:hidden;background:var(--surface);margin-bottom:2rem;}' +
+    '.section-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem;}' +
+    '.section-title{font-family:var(--font-display);font-size:15px;color:var(--text-secondary);}' +
+    '.section-head-right{display:flex;align-items:center;gap:10px;}' +
+    '.saved-indicator{font-family:var(--font-mono);font-size:10px;color:var(--accent);letter-spacing:.06em;text-transform:uppercase;opacity:0;transition:opacity .3s;}' +
+    '.edit-btn{display:flex;align-items:center;gap:6px;background:transparent;border:1px solid var(--border);color:var(--text-secondary);font-size:12px;padding:6px 11px;border-radius:20px;cursor:pointer;transition:border-color .15s,color .15s;}' +
+    '.edit-btn:hover{border-color:var(--accent);color:var(--accent);}' +
+    '.entries{border-top:1px solid var(--border);}' +
+    '.entry{display:flex;align-items:flex-end;gap:8px;padding:14px 2px;border-bottom:1px solid var(--border);}' +
+    '.dot{width:7px;height:7px;border-radius:50%;flex:none;margin-bottom:6px;}' +
+    '.entry-name{font-size:14px;color:var(--text-primary);white-space:nowrap;}' +
+    '.leader{flex:1;min-width:16px;border-bottom:2px dotted var(--border);margin:0 4px 6px;}' +
+    '.entry-right{text-align:right;flex:none;}' +
+    '.entry-amount{font-family:var(--font-mono);font-size:16px;font-weight:500;color:var(--text-primary);}' +
+    '.entry-formula{font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary);margin-top:2px;}' +
+    '.settings-overlay{position:fixed;inset:0;background:rgba(8,10,14,.55);display:flex;justify-content:flex-end;opacity:0;pointer-events:none;transition:opacity .25s;z-index:50;}' +
+    '.settings-overlay.open{opacity:1;pointer-events:auto;}' +
+    '.settings-panel{width:min(420px,100%);height:100%;background:var(--surface);border-left:1px solid var(--border);padding:1.5rem 1.25rem;overflow-y:auto;transform:translateX(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);}' +
+    '.settings-overlay.open .settings-panel{transform:translateX(0);}' +
+    '.settings-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:.35rem;}' +
+    '.settings-title{font-family:var(--font-display);font-size:19px;}' +
+    '.settings-sub{font-size:12.5px;color:var(--text-secondary);margin-bottom:1.4rem;line-height:1.5;}' +
+    '.icon-btn{background:transparent;border:none;color:var(--text-secondary);cursor:pointer;padding:6px;border-radius:8px;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s;}' +
+    '.icon-btn:hover{background:var(--surface-raised);color:var(--text-primary);}' +
+    '.icon-btn.danger:hover{background:var(--danger-soft);color:var(--danger);}' +
+    '.icon-btn:disabled{opacity:.3;cursor:not-allowed;}' +
+    '.icon-btn:disabled:hover{background:transparent;color:var(--text-secondary);}' +
+    '.icon-btn.link-armed{background:var(--accent-soft);color:var(--accent);}' +
+    '.icon-btn.link-active{background:var(--accent);color:var(--surface);}' +
+    '.sliders-list{display:flex;flex-direction:column;gap:1.15rem;}' +
+    '.slider-row{transition:transform .18s ease;}' +
+    '.slider-row.dragging{transition:none;background:var(--surface-raised);box-shadow:0 8px 22px rgba(0,0,0,.28);border-radius:10px;position:relative;z-index:5;cursor:grabbing;}' +
+    '.slider-row-top{display:flex;align-items:center;gap:8px;margin-bottom:.5rem;}' +
+    '.drag-handle{cursor:grab;color:var(--text-tertiary);display:flex;align-items:center;justify-content:center;flex:none;touch-action:none;padding:2px;border-radius:6px;-webkit-user-select:none;user-select:none;}' +
+    '.drag-handle:hover{color:var(--text-secondary);}' +
+    '.drag-handle:active{cursor:grabbing;}' +
+    '.swatch{width:9px;height:9px;border-radius:50%;flex:none;}' +
+    '.name-input{flex:1;min-width:0;background:transparent;border:none;border-bottom:1px solid transparent;color:var(--text-primary);font-size:13.5px;padding:2px 0;outline:none;}' +
+    '.name-input:hover,.name-input:focus{border-bottom-color:var(--border);}' +
+    '.pct-input-wrap{display:flex;align-items:baseline;gap:2px;flex:none;}' +
+    '.pct-input{font-family:var(--font-mono);font-size:13px;color:var(--text-primary);background:transparent;border:1px solid var(--border);border-radius:6px;width:44px;padding:3px 4px;text-align:right;outline:none;}' +
+    '.pct-input:focus{border-color:var(--accent);}' +
+    '.pct-input::-webkit-outer-spin-button,.pct-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}' +
+    '.pct-sign{font-family:var(--font-mono);font-size:13px;color:var(--text-secondary);}' +
+    'input[type=range].slider{width:100%;-webkit-appearance:none;appearance:none;height:3px;border-radius:2px;background:var(--border);outline:none;margin:0;}' +
+    'input[type=range].slider::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:var(--text-primary);cursor:pointer;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--border);}' +
+    'input[type=range].slider::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--text-primary);cursor:pointer;border:2px solid var(--surface);}' +
+    '.add-btn,.reset-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:7px;background:transparent;border:1px dashed var(--border);color:var(--text-secondary);font-size:13px;padding:11px;border-radius:10px;cursor:pointer;margin-top:1.6rem;transition:border-color .15s,color .15s;}' +
+    '.add-btn:hover{border-color:var(--accent);color:var(--accent);border-style:solid;}' +
+    '.reset-btn{margin-top:.65rem;border-style:solid;border-color:var(--border);}' +
+    '.reset-btn:hover{color:var(--danger);border-color:var(--danger);}' +
+    '@media (max-width:400px){.entry{flex-wrap:wrap;}.leader{display:none;}.entry-right{margin-left:15px;text-align:left;}}';
+  document.head.appendChild(css);
+
+  load();
+})();
+</script>
+</body>
+</html>
